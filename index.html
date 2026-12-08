@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meu Futebol</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- Navegação: lateral no computador, barra inferior no celular -->
+<aside>
+  <div class="logo">⚽ Meu <b>Futebol</b></div>
+  <nav>
+    <button data-go="home"><span>🏠</span>Início</button>
+    <button data-go="matches"><span>📋</span>Jogos</button>
+    <button data-go="stats"><span>📊</span>Estatísticas</button>
+    <button data-go="calendar"><span>📅</span>Calendário</button>
+  </nav>
+</aside>
+
+<main>
+  <header>
+    <h1 id="ttl"></h1>
+    <div class="hr">
+      <input type="month" id="mon" title="Ver estatísticas de um mês">
+      <button id="clr">Todos os meses</button>
+      <button id="thm" title="Alternar tema">🌓</button>
+      <button id="exp" title="Exportar backup JSON">⬇ Backup</button>
+      <button id="impb" title="Importar backup JSON">⬆ Importar</button>
+      <button class="pri" id="new">+ Registrar jogo</button>
+    </div>
+  </header>
+  <section id="view"></section>
+</main>
+
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+<input type="file" id="imp" accept=".json,application/json" hidden>
+<script src="script.js"></script>
+</body>
+</html>
