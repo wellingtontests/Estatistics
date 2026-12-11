@@ -8,11 +8,14 @@ const fd = d => d.split('-').reverse().join('/');
 const sum = (a, k) => a.reduce((t, m) => t + m[k], 0), f1 = n => (+n).toFixed(1).replace('.', ',');
 const asc = (a, b) => a.date.localeCompare(b.date) || a.id - b.id;
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const empty = '<p class="empty">Nenhum jogo ainda. Toque em “Registrar jogo” para começar.</p>';
 
 /* ===== Estado e LocalStorage ===== */
+/* Jogos antigos não têm os campos novos: norm() completa com valores padrão */
+const norm = m => ({ ...m, gk: !!m.gk, saves: m.gk ? Math.max(0, Math.floor(+m.saves) || 0) : 0, notes: typeof m.notes == 'string' ? m.notes : '' });
 let M = load(), page = 'home', month = '', cal = new Date();
-function load() { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } }
+function load() { try { const a = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(a) ? a.map(norm) : []; } catch { return []; } }
 const save = () => localStorage.setItem(KEY, JSON.stringify(M));
 const cur = () => M.filter(m => !month || m.date.startsWith(month)).sort(asc);
 function toast(t, err) {
@@ -24,7 +27,7 @@ function toast(t, err) {
 function stats(a) {
   const n = a.length, top = [...a].sort((x, y) => y.rating - x.rating || y.goals - x.goals)[0];
   let st = 0, c = 0; a.forEach(m => { c = m.goals ? c + 1 : 0; st = Math.max(st, c); });
-  return { n, g: sum(a, 'goals'), s: sum(a, 'assists'), avg: n ? sum(a, 'rating') / n : 0, gpm: n ? sum(a, 'goals') / n : 0, apm: n ? sum(a, 'assists') / n : 0, top, st };
+  return { n, g: sum(a, 'goals'), s: sum(a, 'assists'), avg: n ? sum(a, 'rating') / n : 0, gpm: n ? sum(a, 'goals') / n : 0, apm: n ? sum(a, 'assists') / n : 0, top, st, gkn: a.filter(m => m.gk).length, sv: a.filter(m => m.gk).reduce((t, m) => t + m.saves, 0) };
 }
 
 /* ===== Gráficos em SVG ===== */
@@ -46,7 +49,7 @@ const lbl = a => a.map(m => fd(m.date).slice(0, 5));
 /* ===== Componentes ===== */
 const kp = a => `<div class="grid6">${a.map(([l, v]) => `<div class="card kpi"><b>${v}</b><span>${l}</span></div>`).join('')}</div>`;
 const card = m => `<article class="match" data-open="${m.id}"><div class="mh"><span>${fd(m.date)}</span><button class="fav ${m.fav ? 'on' : ''}" data-fav="${m.id}" aria-label="Favoritar jogo">★</button></div>
-<h3>${m.place}</h3><div class="pills"><span>⚽ ${m.goals} gols</span><span>🎯 ${m.assists} assist.</span><span class="nota">${f1(m.rating)}</span></div></article>`;
+<h3>${m.place}</h3><div class="pills"><span>⚽ ${m.goals} gols</span><span>🎯 ${m.assists} assist.</span>${m.gk ? `<span>🧤 ${m.saves} defesas</span>` : ''}<span class="nota">${f1(m.rating)}</span></div></article>`;
 
 /* ===== Páginas ===== */
 const P = {
@@ -69,7 +72,7 @@ const P = {
     const run = a.map((m, i) => +((rs += m.rating) / (i + 1)).toFixed(2)), by = {};
     a.forEach(m => { const k = m.date.slice(0, 7); by[k] = (by[k] || 0) + 1; });
     const ms = Object.keys(by).sort(), rank = [...a].sort((x, y) => y.rating - x.rating).slice(0, 10);
-    return kp([['Gols por jogo', s.n ? f1(s.gpm) : '–'], ['Assistências por jogo', s.n ? f1(s.apm) : '–'], ['Nota média', s.n ? f1(s.avg) : '–'], ['Melhor sequência com gols', s.st], ['Jogos favoritos', a.filter(m => m.fav).length]]) +
+    return kp([['Gols por jogo', s.n ? f1(s.gpm) : '–'], ['Assistências por jogo', s.n ? f1(s.apm) : '–'], ['Nota média', s.n ? f1(s.avg) : '–'], ['Melhor sequência com gols', s.st], ['Jogos favoritos', a.filter(m => m.fav).length], ['Total de defesas', s.sv], ['Partidas como goleiro', s.gkn]]) +
       `<div class="cols"><div class="card"><h2>Evolução da média de notas</h2>${chart(L, [{ d: run, c: 'a', n: 'Média' }], 'line', 10)}</div>
       <div class="card"><h2>Evolução de gols e assistências</h2>${chart(L, [{ d: a.map(m => m.goals), c: 'a', n: 'Gols' }, { d: a.map(m => m.assists), c: 'b', n: 'Assistências' }], 'line')}</div></div>
       <div class="cols"><div class="card"><h2>Jogos por mês</h2>${chart(ms.map(k => k.slice(5) + '/' + k.slice(2, 4)), [{ d: ms.map(k => by[k]), c: 'a', n: 'Jogos' }], 'bar')}</div>
@@ -111,13 +114,20 @@ function form(m) {
     <label>Quando foi<input type="date" name="date" required value="${m.date || today()}"></label>
     <label>Qual futebol<select name="place">${PLACES.map(t => `<option ${m.place == t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     ${num('goals', 'Gols que marquei', m.goals ?? 0)}${num('assists', 'Assistências que dei', m.assists ?? 0)}
-    ${num('rating', 'Minha nota (0 a 10)', m.rating, 'max="10" step="0.1"')}</div>
+    ${num('rating', 'Minha nota (0 a 10)', m.rating, 'max="10" step="0.1"')}
+    <label>Atuei como goleiro?<select name="gk" id="gk"><option value="0">Não</option><option value="1" ${m.gk ? 'selected' : ''}>Sim</option></select></label>
+    <label id="svl" hidden>Defesas realizadas<input type="number" name="saves" id="sv" min="0" step="1" inputmode="numeric" required value="${m.gk ? m.saves : 0}"></label>
+    <label class="full">Anotações da partida<textarea name="notes" rows="4" placeholder="Ex.: preciso melhorar minha finalização; fui bem na criação de jogadas…">${esc(m.notes)}</textarea></label></div>
     <p class="err" id="ferr"></p><div class="act"><button type="button" data-x>Cancelar</button><button class="pri">Salvar jogo</button></div></form>`;
-  const D = openD();
+  const D = openD(), gk = () => { const on = $('#gk').value == '1'; $('#svl').hidden = !on; $('#sv').disabled = !on; };
+  $('#gk').onchange = gk; gk();
   $('#fm').onsubmit = e => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
     ['goals', 'assists'].forEach(k => f[k] = Math.floor(+f[k])); f.rating = Math.round(+f.rating * 10) / 10;
     if (f.rating < 0 || f.rating > 10) return $('#ferr').textContent = 'A nota precisa ficar entre 0 e 10.';
+    f.gk = f.gk == '1'; f.notes = (f.notes || '').trim();
+    if (f.gk && !/^\d+$/.test(f.saves)) return $('#ferr').textContent = 'As defesas precisam ser um número inteiro, zero ou maior.';
+    f.saves = f.gk ? +f.saves : 0;
     const rec = { ...m, ...f };
     if (m.id) M = M.map(x => x.id == m.id ? rec : x); else { rec.id = Date.now(); rec.fav = false; M.push(rec); }
     save(); D.close(); toast(m.id ? 'Jogo atualizado.' : 'Jogo salvo.'); render();
@@ -127,20 +137,23 @@ function form(m) {
 function detail(id) {
   const m = M.find(x => x.id == id); if (!m) return;
   $('#dlg').innerHTML = `<div class="det"><div class="mh"><h2>${m.place}</h2><button data-x aria-label="Fechar">×</button></div>
-    <p class="mut">${fd(m.date)}</p><div class="pills"><span>⚽ ${m.goals} gols</span><span>🎯 ${m.assists} assist.</span><span class="nota">Nota ${f1(m.rating)}</span></div>
+    <p class="mut">${fd(m.date)}</p>
+    <h3>Desempenho na partida</h3><div class="pills"><span>⚽ ${m.goals} gols</span><span>🎯 ${m.assists} assist.</span><span class="nota">Nota ${f1(m.rating)}</span></div>
+    ${m.gk ? `<h3>Estatísticas de goleiro</h3><div class="pills"><span>🧤 Atuei como goleiro</span><span>🛡️ ${m.saves} ${m.saves == 1 ? 'defesa' : 'defesas'}</span></div>` : ''}
+    ${m.notes ? `<h3>Anotações pessoais</h3><p class="notes">${esc(m.notes)}</p>` : ''}
     <div class="act"><button data-fav="${m.id}">${m.fav ? '★ Favorito' : '☆ Favoritar'}</button><button data-edit="${m.id}">Editar</button><button class="dng" data-del="${m.id}">Excluir</button></div></div>`;
   openD();
 }
 
 /* ===== Backup JSON ===== */
 function exportar() {
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'meu-futebol', v: 2, matches: M })], { type: 'application/json' }));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'meu-futebol', v: 3, matches: M })], { type: 'application/json' }));
   a.download = 'meu-futebol-backup-' + today() + '.json'; a.click(); toast('Backup exportado.');
 }
 async function importar(file) {
   try {
     const j = JSON.parse(await file.text()); if (!Array.isArray(j.matches)) throw 0;
-    const ok = j.matches.filter(m => m && m.date && PLACES.includes(m.place)).map(m => ({ fav: false, goals: 0, assists: 0, rating: 0, id: Date.now() + Math.random(), ...m }));
+    const ok = j.matches.filter(m => m && m.date && PLACES.includes(m.place)).map(m => norm({ fav: false, goals: 0, assists: 0, rating: 0, id: Date.now() + Math.random(), ...m }));
     if (!confirm('Importar substitui todos os dados atuais. Continuar?')) return;
     M = ok; save(); toast('Backup importado.'); render();
   } catch { toast('Arquivo de backup inválido.', 1); }
